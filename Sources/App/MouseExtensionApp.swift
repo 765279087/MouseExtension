@@ -101,23 +101,31 @@ final class AppModel: ObservableObject {
                     case .failure(let error): self?.report(error)
                     }
                 }
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                let opened: (NSRunningApplication?, Error?) -> Void = { _, error in
+                    DispatchQueue.main.async {
+                        if let error { finished(.failure(error)) }
+                        else { finished(.success("")) }
+                    }
+                }
                 if terminal == .otty {
                     let cli = app.appendingPathComponent("Contents/MacOS/otty-cli")
                     guard FileManager.default.isExecutableFile(atPath: cli.path) else {
                         throw ActionError.message("此版本的 Otty 缺少 otty-cli，请更新 Otty 或选择其他终端。")
                     }
                     // Otty handles a folder document as a browser pane; its CLI opens a shell.
-                    ProcessRunner.run(cli, ["open", directory.path], completion: finished)
-                } else {
-                    // Terminal and iTerm support folder documents. Pass a URL, never shell text.
-                    let config = NSWorkspace.OpenConfiguration()
-                    config.activates = true
-                    NSWorkspace.shared.open([directory], withApplicationAt: app, configuration: config) { _, error in
-                        DispatchQueue.main.async {
-                            if let error { finished(.failure(error)) }
-                            else { finished(.success("")) }
+                    ProcessRunner.run(cli, ["open", directory.path]) { result in
+                        switch result {
+                        case .success:
+                            NSWorkspace.shared.openApplication(at: app, configuration: config, completionHandler: opened)
+                        case .failure:
+                            finished(result)
                         }
                     }
+                } else {
+                    // Terminal and iTerm support folder documents. Pass a URL, never shell text.
+                    NSWorkspace.shared.open([directory], withApplicationAt: app, configuration: config, completionHandler: opened)
                 }
             }
         } catch { report(error) }
